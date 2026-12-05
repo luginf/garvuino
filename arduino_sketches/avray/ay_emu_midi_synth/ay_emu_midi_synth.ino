@@ -1,6 +1,6 @@
 // 3 voice MIDI synth on the AY-3-8910 emulated INSIDE the Arduino (no atmega8).
 //
-// Version of ay_serial_midi_synth.ino that does not need the atmega8 chip:
+// Version of ay_atmega8_midi_synth.ino that does not need the atmega8 chip:
 // the sound chip is emulated by ay_emu.h and comes out of D9 (audio jack, "mono"
 // jumper ON). The serial port is free, so you can use a real DIN5 MIDI input
 // (31250 baud) or USB MIDI (ttymidi / Hairless at 115200 baud, see USBMIDI).
