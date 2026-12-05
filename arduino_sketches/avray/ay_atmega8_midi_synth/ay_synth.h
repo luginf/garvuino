@@ -323,9 +323,15 @@ static void synth_handle_message(uint8_t status, uint8_t d1, uint8_t d2)
 #endif
   switch (type) {
     case 0x90:
+#ifdef SYNTH_NOTE_FILTER                     // a sketch can take over the notes (arpeggiator)
+      if (SYNTH_NOTE_FILTER(chan, d1, d2)) break;
+#endif
       if (d2) synth_note_on(chan, d1, d2); else synth_note_off(chan, d1);
       break;
     case 0x80:
+#ifdef SYNTH_NOTE_FILTER
+      if (SYNTH_NOTE_FILTER(chan, d1, 0)) break;
+#endif
       synth_note_off(chan, d1);
       break;
     case 0xB0:
