@@ -32,6 +32,25 @@ Both synths: 3 voices with voice stealing, velocity, pitch bend (+/-2 semitones)
 
 The emulator and synth can be tested on a PC without any hardware, see `tools/ay_emu_test`.
 
+### More synths, all inside the Arduino (no atmega8)
+
+These sketches run entirely on the Arduino Nano, the sound comes out of D9 (audio jack, put the "mono" jumper ON). All of them are MIDI synths: DIN5 plug at 31250 baud, or USB MIDI through ttymidi / Hairless at 115200 baud (`#define USBMIDI 1` at the top of the sketch). Common controls: pitch bend (+/-2 semitones), CC1 mod wheel = vibrato, CC7 volume, CC120 / CC123 = all notes off, program change 0 to 4 or the switch on D6 = next sound, MIDI channel 10 = GM drums (on the chip emulators). On the pots: a pot only takes control of its parameter once you move it, so a board without pots works too (set `USE_POTS 0` to disable them).
+
+| Sketch | What it is | Voices | Controls |
+|---|---|---|---|
+| `chiptune/sn_emu_midi_synth` | SN76489 (Master System, BBC Micro): square voices, noise drums | 3 + noise | |
+| `chiptune/nes_emu_midi_synth` | NES APU: 2 pulse (duty by patch), triangle, noise drums | 3 + noise | |
+| `chiptune/gb_emu_midi_synth` | Game Boy APU: 2 pulse, wave channel with morphing wavetable, noise drums | 3 + noise | A0 / CC74: wave morph |
+| `sid/sid_emu_midi_synth` | C64 SID: 3 voices, hardware ADSR, sync, ring mod, resonant LP/BP/HP filter, PWM | 3 | A0 / CC74 cutoff, A1 / CC71 resonance, A2 / CC73 PWM depth, D10: filter mode |
+| `synths/sub_midi_synth` | Paraphonic subtractive: 2 detuned oscillators per voice, one resonant low pass with envelope | 3 | A0 cutoff, A1 resonance, A2 env amount, A3 detune, A6 filter decay (CC74 / 71 / 73 / 94 / 75) |
+| `synths/wavetable_midi_synth` | 2 detuned oscillators per voice on a table morphing sine > triangle > saw > square | 4 | A0 morph, A1 detune, A2 tone, A3 release, A6 attack (CC74 / 94 / 71 / 72 / 73) |
+| `synths/fm_midi_synth` | 2 operator FM (bell, e-piano, bass, brass, metallic), index follows the envelope | 4 | A0 index, A1 ratio, A2 feedback, A3 release (CC74 / 71 / 73 / 72) |
+| `avray/ay_emu_sequencer` | Stand alone generative sequencer / arpeggiator on the emulated AY, with drums | 3 | A0 tempo, A1 root, A2 density, A3 pattern number, A6 note length; D6 sound, D10 scale, D7 mode (seq / seq+drums / arp / arp+drums); LED flashes on the beat |
+
+In the sequencer, the 256 patterns are generated from the pot (the same position always gives the same pattern, always in the chosen scale). A MIDI keyboard can play on top of the sequence, or in the arpeggio modes the held notes are arpeggiated up and down. There is also an optional OLED display (`USE_OLED 1`, needs the ssd1306 library used by the other sketches, not tested).
+
+Limits to know: the chip emulators and the AY run at 31.25 kHz, the wavetable and FM synths at 15.6 kHz and the SID / subtractive ones at 11.9 kHz (a resonant filter does not fit in the CPU at a higher rate), so the higher notes alias a bit and the filter cutoff is capped at about 1.8 kHz. The SID emulator is register compatible with the 6581, but waveform combinations are simply ANDed (no analog quirks). The NES one has no DPCM channel and the Game Boy one no hardware envelopes / sweep. These sketches were tested on a PC (see tools/synth_host) and in an AVR simulator for the CPU load, not on a real board yet.
+
 ### Sid emulator 
 
 On Arduino, from the [sid emulator lib](http://playground.arduino.cc/Main/SID-emulator)

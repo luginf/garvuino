@@ -16,6 +16,7 @@ You can find the full manual [here](doc/garvuino_manual.md).
 
  * AY-3-8910 emulator (using an atmega8 chip): it can replay Sinclair ZX Spectrum, Atari ST, Amstrad square wave chiptunes from the sd card.
  * AY emulation without the atmega8: the Arduino alone can emulate the AY (SD player and 3 voice MIDI synth, see the manual). There is also a MIDI synth for the atmega8 AY.
+ * More synths inside the Arduino alone: SN76489 / NES / Game Boy chip emulators, a SID synth with filters, subtractive, wavetable and FM synths, and a stand alone AY sequencer / arpeggiator (see the manual).
  * Sid emulator: play some C64 musics, or use it as a midi synth with a fat sound.
  * 1-bit music: play beeper music. 
  * Mozzi synth: fun FM sounds and many other effects, driven by MIDI or some captors.

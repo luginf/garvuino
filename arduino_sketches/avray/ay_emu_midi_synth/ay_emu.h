@@ -29,6 +29,10 @@
 
 #include <stdint.h>
 
+#ifdef GARV_HOST
+#define AY_HOST            // PC build of a whole sketch (tools/synth_host)
+#endif
+
 #ifndef AY_HOST
 #include <Arduino.h>
 #include <avr/io.h>
@@ -267,6 +271,8 @@ static void ay_end()
   TCCR1B = 0;
 }
 
+#else   // AY_HOST
+static void ay_begin() { ay_reset(); }
 #endif // AY_HOST
 
 #endif // AY_EMU_H
