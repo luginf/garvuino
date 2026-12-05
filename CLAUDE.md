@@ -30,6 +30,16 @@ Shared masters live in `arduino_sketches/libs/garvuino/`. The IDE needs the head
 - CPU load measured with simavr (cycles per sample + ~45 for the ISR entry, share of the CPU): AY 144 @31.25k = 37 %, SN 161 = 40 %, NES 219 = 52 %, GB 147 = 38 %, SID 1017 @11.9k = 63 %, subtractive 710 @11.9k = 45 %, wavetable 390 @15.6k = 42 %, FM 480 @15.6k = 51 %. The Chamberlin filter alone costs ~350 cycles, which is why SID / subtractive run at 11.9 kHz and cap the cutoff at ~1.8 kHz (the filter is unstable above f = 1.05). Keep any new engine under ~70 % of the CPU.
 - Speed lessons: avoid 32 bit math and variable shifts in `*_sample()`, use 24 bit phases, smooth amplitudes only every 16 samples, `-Os` + the O3 pragma gave 2x over plain `-Os`.
 
+## Planned: new board version on RP2350 (Pico 2), to look at later
+Decided with the owner (nothing built yet): the Pico does NOT fit the Nano footprint (Nano: 30 pins, 15.24 mm between rows, ~18x45 mm; Pico: 40 pins, 17.78 mm between rows, ~21x51 mm), so the plan is a **new PCB version designed for a Pico 2** (RP2350: 2 cores @150 MHz, FPU), to gain power (full SID, more FM operators, 44.1 kHz audio) without the ATmega328P compromises. A "Nano format + RP2350" board was only found as a vendor claim (Unit Electronics "Pulsar Nano RP2350A", seems unreleased, Mexican shop, prices in MXN, "Sense" variant has IMU + mic); nothing confirmed in France. Pico 2 sellers in France: Farnell, Audiophonics, Gotronic (~10 EUR).
+Things to decide before drawing the board:
+- Pots: the Pico has only 3 usable ADC inputs (GP26-28) but the Garvuino has 5 pots -> add a multiplexer (CD4051) or an I2C ADC (ADS1115).
+- Audio: PWM works, but an I2S DAC (PCM5102 / PCM5101 / PCM5100A) gives 16 bit 44.1 kHz without PWM noise. Ready made Pico add-ons with a DAC: Pimoroni Pico Audio Pack (PCM5100A + headphone amp, jack line out, I2S pins set in code, default data 9 / clock 10) and Waveshare Pico-Audio (PCM5101A, headphone + speaker). No Pico sized RP2350 board with a built-in DAC + jack was found.
+- Everything is 3.3 V: MIDI DIN5 optocoupler powered from 3.3 V, check the SD module (some have a 5 V regulator), OLED is fine.
+- The atmega8 can probably go (software emulation on RP2350 will beat it).
+- Software: the emulators use AVR registers (Timer1 / Timer2, avr-gcc), so only the audio output layer needs rewriting for the RP2040 / RP2350 SDK or arduino-pico; the engines (poly_synth.h, seq_engine.h, chip logic) are plain C++ and can be tested on the PC like today (`tools/synth_host`).
+- Possible next steps: pin assignment proposal, port the engines to RP2350, bill of materials.
+
 ## Testing without hardware
 - `tools/ay_emu_test/`: AY emulator + AY synth on a PC (WAV output).
 - `tools/synth_host/run_all.sh`: compiles every synth `.ino` against stub Arduino headers, renders MIDI scripts to WAV and checks pitches / bend / release / drums, plus `sid_test.cpp` and `seq_test.cpp`. Needs g++, python3, numpy.
