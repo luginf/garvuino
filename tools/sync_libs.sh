@@ -7,6 +7,7 @@ L=libs/garvuino
 declare -A USES=(
   [avray/ay_emu_sd_player]="ay_emu.h"
   [pico/ay_emu_sd_player_maker_pi_pico]="ay_emu.h"
+  [pico/ay_emu_midi_synth_maker_pi_pico]="ay_emu.h ay_synth.h"
   [avray/ay_emu_midi_synth]="ay_emu.h ay_synth.h"
   [avray/ay_atmega8_midi_synth]="ay_synth.h"
   [avray/ay_emu_sequencer]="ay_emu.h ay_synth.h seq_engine.h pots.h"
