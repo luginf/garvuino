@@ -20,6 +20,18 @@ On Atmega8 chip, driven by the Arduino nano, from the [AVR-AY project](http://av
  * It can replay Sinclair ZX Spectrum, Atari ST, Amstrad chiptunes from the sd card. You can create thoses chiptunes with Vortex Tracker II or Arkos Tracker.
  * It's possible to use it as a (very simple and dirty) AY soundbox, driven by some external captors (light sensor). But it might not be possible to controle it with MIDI.
 
+### AY without the atmega8 (software emulation) and AY synth
+
+The AY-3-8910 can also be emulated by the Arduino itself, so the atmega8 (and its 24 MHz crystal) is not needed. The emulator is in `arduino_sketches/libs/garvuino/ay_emu.h` (3 square channels, noise, all 16 envelope shapes). Sound comes out of D9 (audio jack, "mono" jumper on). It runs at 31.25 kHz instead of ~109 kHz on the atmega8, so it sounds a bit more "crunchy" on high notes, and it is mono (A+B+C mixed). The AY clock is 1.75 MHz by default (`AY_CLOCK` in ay_emu.h).
+
+ * `avray/ay_emu_sd_player/`: same as avray_sd_sketch, but without atmega8. Same SD card content (.rsf / .yrg), switch on D6 = next song.
+ * `avray/ay_emu_midi_synth/`: 3 voice MIDI synth, without atmega8. DIN5 MIDI plug (31250 baud) or USB MIDI with ttymidi / Hairless at 115200 baud (`USBMIDI` define).
+ * `avray/ay_atmega8_midi_synth/`: the same synth engine, but driving the atmega8 chip (stereo AY>L / AY>R output). The atmega8 listens at 57600 baud on the Arduino TX, so MIDI must come from USB at 57600 baud (`ttymidi -s /dev/ttyUSB0 -b 57600`), not from the DIN5 plug. Keep the TX jumper on.
+
+Both synths: 3 voices with voice stealing, velocity, pitch bend (+/-2 semitones), mod wheel (CC1) = vibrato, CC7 = volume, CC120/123 = all notes off, program change 0 to 4 (or the switch on D6) = pluck / lead / soft pad / noisy lead / buzz bass (hardware envelope), and GM drums on MIDI channel 10.
+
+The emulator and synth can be tested on a PC without any hardware, see `tools/ay_emu_test`.
+
 ### Sid emulator 
 
 On Arduino, from the [sid emulator lib](http://playground.arduino.cc/Main/SID-emulator)
