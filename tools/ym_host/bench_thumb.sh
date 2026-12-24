@@ -13,10 +13,11 @@ arm-linux-gnueabi-g++ -mthumb -march=armv7-a -O2 -w -c -o $O/main.o bench/main_a
 arm-linux-gnueabi-g++ -static -o $O/bench $O/main.o $O/core2.o || exit 1
 RANGE=$(arm-linux-gnueabi-nm -n -S $O/bench | python3 -c '
 import sys,re
-s=[(int(p[0],16),int(p[1],16)) for p in (l.split() for l in sys.stdin) if len(p)==4 and re.match(r"_ZL\d+ym_|bench_(init|run)",p[3]) and p[2] in "tT"]
+s=[(int(p[0],16),int(p[1],16)) for p in (l.split() for l in sys.stdin) if len(p)==4 and re.match(r"_ZL\d+(ym|psg)_|bench_(init|run)",p[3]) and p[2] in "tT"]
 print("0x%x..0x%x"%(min(a for a,_ in s),max(a+b for a,b in s)))')
 count() { qemu-arm -one-insn-per-tb -d exec,nochain -dfilter $RANGE -D $O/exec.log $O/bench $1 $2 $3 >/dev/null; wc -l < $O/exec.log; }
-for cfg in "4 0" "4 1" "7 0" "7 1"; do set -- $cfg
+for cfg in "4 0" "4 1" "7 0" "7 1" "4 8" "4 9"; do set -- $cfg
   a=$(count $1 500 $2); b=$(count $1 1500 $2)
-  echo "algorithm $1, LFO $2: $(( (b-a)/1000 )) Thumb-1 instructions per sample"
+  case $2 in 8) w="nothing sounds";; 9) w="only the SN76489 (3 tones + noise)";; *) w="algorithm $1, LFO $2";; esac
+  echo "$w: $(( (b-a)/1000 )) Thumb-1 instructions per sample"
 done

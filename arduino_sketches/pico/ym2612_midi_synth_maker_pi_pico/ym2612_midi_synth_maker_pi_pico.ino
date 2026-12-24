@@ -23,7 +23,7 @@
 
 #include <Adafruit_TinyUSB.h>
 
-// #define YM_PICO_RATE 32000        // output rate in Hz (default 44100): lower = less CPU
+// #define YM_PICO_RATE 20000        // output rate in Hz (default 24000 at 125 MHz): lower = less CPU
 #include "ym2612_emu.h"
 #include "ym_synth.h"
 
