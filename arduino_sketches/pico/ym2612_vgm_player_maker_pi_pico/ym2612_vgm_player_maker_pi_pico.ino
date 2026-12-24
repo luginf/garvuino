@@ -1,4 +1,4 @@
-// Sega Mega Drive / Genesis music (.vgm files with a YM2612) from an SD card, on a
+// Sega Mega Drive / Genesis music (.vgm files with a YM2612 and an SN76489) from an SD card, on a
 // Cytron Maker Pi Pico (RP2040). The YM2612 FM chip is emulated in the Pico (ym2612_emu.h,
 // a C++ translation of the Forth emulator of the Lugforth project), stereo on the audio jack.
 //
@@ -9,19 +9,21 @@
 //   LED         GP25  (blinks while the card can't be read, lit while a song plays)
 //
 // Put uncompressed .vgm files in the root of the card (a .vgz is a gzip: gunzip it on the PC).
-// Only the YM2612 (and its PCM drums on the DAC) is played: the SN76489 PSG part of a Mega
-// Drive tune is skipped, and VGM files of other chips are skipped too (no YM2612 = ignored).
+// Played: the YM2612 (with its PCM drums on the DAC) and the SN76489 PSG (the three square
+// waves and the noise of the Mega Drive; a file with only an SN76489, like Master System or
+// BBC Micro tunes, plays too). Files of other chips (no YM2612 and no SN76489) are skipped.
 //
 // The USB serial port prints the load of the CPU taken by the sound interrupt, in %. If it is
-// close to 100 % the sound will break: lower YM_PICO_RATE below (32000 for example).
+// close to 100 % the sound will break: lower YM_PICO_RATE below (20000 for example).
 //
 // Arduino IDE: arduino-pico core by Earle Philhower, board "Raspberry Pi Pico", CPU 125 MHz.
-// Keep ym2612_emu.h and vgm_player.h in the sketch folder.
+// Keep ym2612_emu.h, sn76489_emu.h and vgm_player.h in the sketch folder.
 
 #include <SPI.h>
 #include <SD.h>
 
-// #define YM_PICO_RATE 32000        // output rate in Hz (default 44100): lower = less CPU
+// #define YM_PICO_RATE 20000        // output rate in Hz (default 24000 at 125 MHz): lower = less CPU
+#define YM_PSG                       // also emulate the SN76489 (comment it out to skip the PSG)
 #include "ym2612_emu.h"
 #include "vgm_player.h"
 
@@ -61,7 +63,8 @@ static uint8_t g_pcm(uint32_t p)
   return pbuf[p - pbase];
 }
 static void g_ym(uint8_t part, uint8_t reg, uint8_t val) { ym_write(part, reg, val); }
-static const VgmIO io = { g_get, g_seek, g_tell, g_pcm, g_ym, 0 };
+static void g_psg(uint8_t val) { ym_psg_write(val); }
+static const VgmIO io = { g_get, g_seek, g_tell, g_pcm, g_ym, g_psg };
 
 static bool next_song = false;
 static void check_button()
@@ -90,10 +93,11 @@ static void play(const char *name)
 {
   vf = SD.open(name, FILE_READ); pf = SD.open(name, FILE_READ);
   vbase = 0; vn = 0; vi = 0; pbase = 0xFFFFFFFF; pn = 0;
-  if (vf && pf && vgm_open(&io) && vgm_ym_clock) {
-    Serial.print("playing "); Serial.print(name); Serial.print(", YM2612 clock "); Serial.println(vgm_ym_clock);
+  if (vf && pf && vgm_open(&io) && (vgm_ym_clock || vgm_psg_clock)) {
+    Serial.print("playing "); Serial.print(name); Serial.print(", YM2612 clock "); Serial.print(vgm_ym_clock);
+    Serial.print(", SN76489 clock "); Serial.println(vgm_psg_clock);
     vgm_loops_left = VGM_LOOPS;
-    ym_hard_reset(vgm_ym_clock);
+    ym_hard_reset(vgm_ym_clock, vgm_psg_clock);
     digitalWrite(LedPin, HIGH);
     uint32_t start = ym_samples, rate = F_CPU / (YM_PICO_WRAP + 1);
     uint64_t t = 0; uint32_t w, lastreport = millis();

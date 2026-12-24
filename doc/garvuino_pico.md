@@ -64,7 +64,7 @@ The 3 voices are the 3 AY channels, so 3 notes at the same time at most (a drum 
 
 The two `ym2612_*` sketches emulate the **YM2612 (OPN2)**: six FM channels of four operators, the LFO (vibrato, tremolo), the SSG-EG, the two timers and the DAC of channel 6 (the PCM drums of Mega Drive tunes). `ym2612_emu.h` is a C++ translation of the Forth emulator of the [Lugforth](https://github.com/luginf/lugforth) project (`examples/music/ym2612/ym2612.fs`, same author): same tables and registers, and on the PC **every sample is identical to the Forth one** (tested on 12 random register scripts, see `tools/ym_host/`). It is close to the chip, not claimed to be bit for bit. The file is under the Apache License 2.0 like the Forth original.
 
-**VGM player** (`ym2612_vgm_player_maker_pi_pico`): put uncompressed `.vgm` files in the root of the SD card (a `.vgz` is a gzip: `gunzip` it first). Plays the YM2612 and its PCM data. The SN76489 PSG part of a Mega Drive tune is skipped (the PSG emulator of the Garvuino exists for the Nano but is not ported), so such a tune sounds without its square wave and noise channels. Files of other chips (no YM2612) are skipped. Same button (next song) and LED as the AY player. `VGM_LOOPS` repeats a song with a loop point.
+**VGM player** (`ym2612_vgm_player_maker_pi_pico`): put uncompressed `.vgm` files in the root of the SD card (a `.vgz` is a gzip: `gunzip` it first). Plays the YM2612 with its PCM data **and the SN76489 PSG** of the Mega Drive (`sn76489_emu.h`: three square waves and a noise; a file with only an SN76489, like the Master System or BBC Micro tunes, plays too, so the `.vgm` files of `tunes/vgm_tunes` work). Files of other chips (no YM2612 and no SN76489) are skipped. Comment out `#define YM_PSG` in the sketch to leave the PSG out and save about 10 % of the CPU. The PSG is mixed into both channels at the level of `vgm.fs` of Lugforth (a square wave peaks at 1300 of 32767, quiet next to the FM; if your tunes want more PSG, scale `p` in `ym_step`). Same button (next song) and LED as the AY player. `VGM_LOOPS` repeats a song with a loop point.
 
 **MIDI synth** (`ym2612_midi_synth_maker_pi_pico`): USB MIDI like the AY synth (same IDE setup: TinyUSB stack). 5 notes at once on the YM channels 1..5, velocity, pitch bend, CC1 vibrato, CC7 volume; program change 0..4 = e-piano, lead, pad, bass (the bass and bell are the patches of the Lugforth demo), bell. Channel 10: GM drums on YM channel 6 (FM kick, snare, hats). The chip makes its own envelopes; velocity and volume set the total level of the carrier operators. The patches are 48 bytes (`dt mul tl rs ar am d1r d2r sl rr ssg` for each of the four operators, then algorithm, feedback, ams, fms), edit `ys_patches` in `ym_synth.h` to make your own.
 
@@ -72,18 +72,19 @@ The two `ym2612_*` sketches emulate the **YM2612 (OPN2)**: six FM channels of fo
 
 ### Will the RP2040 keep up?
 
-The sound is made in an interrupt, one YM2612 sample at a time. Counted on a PC under qemu (Thumb-1 code, the instruction set of the Cortex-M0+): **about 2400 instructions per sample with the six channels sounding, 3100 with the LFO on** (silent channels are skipped, so a tune that uses 3 channels costs about half). A Cortex-M0+ needs about 1.3 to 1.4 cycles per instruction on such code, so roughly 3300 to 4200 cycles per sample (an estimate, nothing was measured on a Pico). That gives:
+The sound is made in an interrupt, one YM2612 sample at a time. Counted on a PC under qemu (Thumb-1 code, the instruction set of the Cortex-M0+): **about 2750 instructions per sample with the six channels and the PSG sounding, 3450 with the LFO on** (2400 / 3100 without the PSG; silent channels are skipped, so a tune that uses 3 channels costs about half). A Cortex-M0+ needs about 1.3 to 1.4 cycles per instruction on such code, so roughly 3700 to 4700 cycles per sample (an estimate, nothing was measured on a Pico). That gives:
 
 | CPU | rate | share of the CPU, six channels |
 |---|---|---|
-| RP2040 at 125 MHz (default) | 24 kHz (default) | about 65 to 80 % |
+| RP2040 at 125 MHz (default) | 24 kHz (default) | about 70 to 90 % |
 | RP2040 at 125 MHz | 44.1 kHz | over 100 %: it does not fit |
-| RP2040 at 200 to 250 MHz (Tools > CPU Speed, overclock) | 44.1 kHz (default from 200 MHz) | about 55 to 75 % |
-| Pico 2 (RP2350, 150 MHz) | 44.1 kHz (default) | not measured, expected around 65 % |
+| RP2040 at 200 MHz (Tools > CPU Speed, overclock) | 32 kHz (default from 200 MHz) | about 60 to 75 % |
+| RP2040 at 250 MHz (overclock) | 44.1 kHz (default from 250 MHz) | about 65 to 80 % |
+| Pico 2 (RP2350, 150 MHz) | 44.1 kHz (default) | not measured |
 
 The rate is set with `#define YM_PICO_RATE` (before including `ym2612_emu.h`); the chip is emulated at its own time scale whatever the rate (pitch and envelope times don't change, only the high frequencies are cut: at 24 kHz nothing above 12 kHz). The sketches print **the real CPU load of the sound interrupt every 5 seconds on the USB serial port** (Serial Monitor): if it is over about 85 %, lower the rate or overclock.
 
-Lugforth itself cannot run this emulator in real time on a Pico: the Forth version needs about 3.4 times real time on a PC for six channels, so a Pico would be 15 to 45 times too slow. The C++ translation is the same program in a form the Pico can run.
+Lugforth itself cannot run this emulator in real time on a Pico: the Forth version needs about 3.4 times real time on a PC for six channels, so a Pico would be 15 to 45 times too slow. The C++ translation is the same program in a form the Pico can run. The same C code is also in Lugforth's Pico build (`ports/pico/ym.h` in `luginf/lugforth`), so the words `ym!`, `ym-patch`, `ym-note!`, `psg-write`... of its YM2612 examples run there in real time.
 
 ## How it works
 

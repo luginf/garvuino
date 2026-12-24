@@ -32,6 +32,9 @@
 
 #include <stdint.h>
 #include <string.h>
+#ifndef __cplusplus
+#include <stdbool.h>
+#endif
 
 #if !defined(GARV_HOST) && !defined(YM_HOST) && defined(ARDUINO_ARCH_RP2040)
 #define YM_PICO
@@ -45,9 +48,26 @@
 #define YM_INLINE static inline __attribute__((always_inline))
 #define YM_TABLE            /* tables in RAM: no flash cache miss in the interrupt */
 #else
+// (a host that embeds the core, like Lugforth, may define these before the include)
+#ifndef YM_FAST
 #define YM_FAST(name) name
+#endif
+#ifndef YM_INLINE
 #define YM_INLINE static inline
+#endif
+#ifndef YM_TABLE
 #define YM_TABLE const
+#endif
+#endif
+
+// YM_PSG: also emulate the SN76489 of the Mega Drive (sn76489_emu.h, keep it in the sketch folder). It is
+// added to both channels like vgm.fs of Lugforth does. ym_psg_write(byte) writes to it.
+#ifdef YM_PSG
+#ifdef YM_PICO
+#define PSG_FAST(name) __not_in_flash_func(name)
+#define PSG_TABLE
+#endif
+#include "sn76489_emu.h"
 #endif
 
 #ifndef YM_CLOCK_DEFAULT
@@ -132,18 +152,18 @@ static YM_TABLE uint8_t  ym_k3[3]         = { 1, 2, 0 };      // channel 3 mode:
 // ---- state: o = channel * 4 + operator, c = channel ---------------------------
 // one record per operator (o = channel * 4 + operator) and per channel: the fields are small so that a
 // Thumb-1 core (Cortex-M0+) reaches them with an immediate offset from one base register
-struct YmOp {
+typedef struct YmOp {
   uint32_t phase;                 // 24 bits: 20 bits of the chip + 4 of fraction
   int32_t  pinc;                  // step of the phase, per output sample
   uint16_t env;                   // attenuation 0..1023
   uint8_t  dt, mul, tl, rs, ar, am, d1r, d2r, sl, rr, ssg, state, kon, inv, kc;
   uint8_t  slow;                  // 1 if the attenuation needs the SSG-EG or the tremolo (am or ssg & 8)
-};
-struct YmCh {
+} YmOp;
+typedef struct YmCh {
   int32_t  fb0, fb1;
   uint16_t fnum;
   uint8_t  block, fb, alg, ams, fms, left, right;
-};
+} YmCh;
 static YmOp ym_op[24];
 static YmCh ym_ch[6];
 static int32_t  ym_fnum3[3], ym_block3[3];
@@ -204,6 +224,9 @@ static void ym_incs(int32_t c) { for (int32_t k = 0; k < 4; k++) ym_inc(c * 4 + 
 static void ym_all_incs() { for (int32_t c = 0; c < 6; c++) ym_incs(c); }
 static void ym_incs3() { for (int32_t i = 0; i < 3; i++) ym_inc(8 + i); }
 
+#ifdef YM_PSG
+static uint32_t ym_psg_clock = 3579545;     // clock of the SN76489, 3579545 Hz on the Mega Drive
+#endif
 // output sample rate in Hz (0 = native chip rate, the exact Forth behaviour)
 static void ym_set_rate(uint32_t hz)
 {
@@ -211,6 +234,9 @@ static void ym_set_rate(uint32_t hz)
   ym_ratio = (hz == 0 || hz == nat) ? 65536 : (uint32_t)(((uint64_t)nat * 65536 + hz / 2) / hz);
   ym_ratio_lim = 0xffffffffUL / ym_ratio;
   ym_all_incs();
+#ifdef YM_PSG
+  psg_reset(ym_psg_clock, hz ? hz : nat);
+#endif
 }
 
 // ---- the envelope ---------------------------------------------------------------
@@ -424,6 +450,9 @@ static void YM_FAST(ym_step)(int32_t *left, int32_t *right)
     if (ym_ch[c].left) l += v;
     if (ym_ch[c].right) r += v;
   }
+#ifdef YM_PSG
+  int32_t p = psg_step(); l += p; r += p;
+#endif
   *left = l > 32767 ? 32767 : (l < -32768 ? -32768 : l);
   *right = r > 32767 ? 32767 : (r < -32768 ? -32768 : r);
 }
@@ -525,8 +554,21 @@ static int32_t ym_chcode(int32_t ch) { return ch >= 3 ? ch + 1 : ch; }
 // the chip as a whole: queued writes on the RP2040, direct elsewhere
 #ifdef YM_PICO
 extern void ym_write(uint8_t part, uint8_t reg, uint8_t val);
+#ifdef YM_PSG
+extern void ym_psg_write(uint8_t val);
+#endif
+#else
+#ifdef YM_QUEUED                      // the host defines ym_write / ym_psg_write itself, after the include (a queue)
+static void ym_write(uint8_t part, uint8_t reg, uint8_t val);
+#ifdef YM_PSG
+static void ym_psg_write(uint8_t val);
+#endif
 #else
 static void ym_write(uint8_t part, uint8_t reg, uint8_t val) { ym_reg_now(part, reg, val); }
+#ifdef YM_PSG
+static void ym_psg_write(uint8_t val) { psg_write(val); }
+#endif
+#endif
 #endif
 static void ym_w3(int32_t part, int32_t reg, int32_t v) { ym_write((uint8_t)part, (uint8_t)reg, (uint8_t)v); }
 static void ym_patch(const uint8_t *p, int32_t ch) { ym_patch_with(p, ch, ym_w3); }
@@ -559,13 +601,16 @@ static void ym_note(int32_t ch, int32_t note)
 
 #ifdef YM_PICO
 // ---- RP2040 / RP2350 audio: PWM wrap interrupt as the sample clock, stereo on two pins ----
-// Output rate in Hz. Measured on a PC with qemu: about 2400 Thumb-1 instructions per sample with the six
-// channels sounding (3100 with the LFO), roughly 3300 to 4200 cycles on a Cortex-M0+. So 24 kHz at the
-// default 125 MHz of the RP2040 (about 65 to 80 % of the CPU), 44.1 kHz when the CPU runs at 200 MHz or
-// more, or on the RP2350. 53267 is the native rate of the chip. YM_PICO_RATE overrides it.
+// Output rate in Hz. Counted on a PC with qemu: about 2750 Thumb-1 instructions per sample with the six
+// channels and the PSG sounding (3450 with the LFO; 2400 without the PSG), roughly 3700 to 4700 cycles on a
+// Cortex-M0+. So 24 kHz at the default 125 MHz of the RP2040 (about 70 to 90 % of the CPU), 32 kHz from
+// 200 MHz, 44.1 kHz from 250 MHz or on the RP2350. 53267 is the native rate of the chip. YM_PICO_RATE
+// overrides it.
 #ifndef YM_PICO_RATE
-#if defined(PICO_RP2350) || (F_CPU >= 200000000L)
+#if defined(PICO_RP2350) || (F_CPU >= 250000000L)
 #define YM_PICO_RATE 44100
+#elif F_CPU >= 200000000L
+#define YM_PICO_RATE 32000
 #else
 #define YM_PICO_RATE 24000
 #endif
@@ -595,6 +640,10 @@ void ym_write(uint8_t part, uint8_t reg, uint8_t val)
   ym_fhead = n;
 }
 
+#ifdef YM_PSG
+void ym_psg_write(uint8_t val) { ym_write(2, 0, val); }     // part 2 of the queue = the SN76489
+#endif
+
 static void __not_in_flash_func(ym_isr)()
 {
   uint32_t t0 = timer_hw->timerawl;
@@ -602,6 +651,9 @@ static void __not_in_flash_func(ym_isr)()
   uint16_t t = ym_ftail, n = 0;
   while (t != ym_fhead && n++ < 32) {                     // register writes between two samples
     uint32_t e = ym_fifo[t]; t = (t + 1) & (YM_FIFO - 1);
+#ifdef YM_PSG
+    if ((e >> 16) == 2) { psg_write((uint8_t)e); continue; }
+#endif
     ym_reg_now((int32_t)(e >> 16), (int32_t)((e >> 8) & 0xff), (int32_t)(e & 0xff));
   }
   ym_ftail = t;
@@ -636,11 +688,14 @@ static void ym_begin()
   pwm_set_enabled(ym_slice, true);
 }
 // silence and reset the chip (between two songs)
-static void ym_hard_reset(uint32_t clock = 0)
+static void ym_hard_reset(uint32_t clock = 0, uint32_t psg_clock = 0)
 {
   irq_set_enabled(PWM_IRQ_WRAP, false);
   ym_ftail = ym_fhead;
   if (clock) ym_clock = clock;
+#ifdef YM_PSG
+  if (psg_clock) ym_psg_clock = psg_clock;
+#endif
   ym_reset();
   ym_set_rate(F_CPU / (YM_PICO_WRAP + 1));
   irq_set_enabled(PWM_IRQ_WRAP, true);
