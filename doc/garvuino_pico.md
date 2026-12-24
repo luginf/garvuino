@@ -10,6 +10,8 @@ The AY-3-8910 emulator and the MIDI synth also run on a **Raspberry Pi Pico (RP2
 |---|---|
 | `ay_emu_sd_player_maker_pi_pico` | plays `.rsf` / `.yrg` tunes from the SD card (same files as the Garvuino, `tunes/aym_tunes/1_75MHz/`) |
 | `ay_emu_midi_synth_maker_pi_pico` | 3 voice MIDI synth over **USB MIDI**, optional DIN5 input |
+| `ym2612_vgm_player_maker_pi_pico` | plays **Sega Mega Drive music** (`.vgm` files with a YM2612 FM chip) from the SD card, stereo |
+| `ym2612_midi_synth_maker_pi_pico` | 5 voice **FM MIDI synth** (YM2612) over USB MIDI, FM drums, 5 patches, stereo |
 
 Both use `ay_emu.h`, which has an RP2040 backend (selected automatically by the arduino-pico core). The synth also uses `ay_synth.h`, shared with the Nano sketches. The other synths of the project (SN76489, NES, Game Boy, SID, FM, ...) are still AVR only: they need `audio_pwm.h` ported like `ay_emu.h` was.
 
@@ -57,6 +59,31 @@ Features (same as the Nano `ay_emu_midi_synth`):
 The 3 voices are the 3 AY channels, so 3 notes at the same time at most (a drum hit takes a voice).
 
 **DIN5 input (optional):** set `MIDI_DIN5 1`. The standard MIDI optocoupler circuit must be powered from **3.3 V**, not 5 V, as the Pico pins are not 5 V tolerant. Both inputs (USB and DIN5) can be used at the same time.
+
+## YM2612 (Sega Mega Drive FM chip)
+
+The two `ym2612_*` sketches emulate the **YM2612 (OPN2)**: six FM channels of four operators, the LFO (vibrato, tremolo), the SSG-EG, the two timers and the DAC of channel 6 (the PCM drums of Mega Drive tunes). `ym2612_emu.h` is a C++ translation of the Forth emulator of the [Lugforth](https://github.com/luginf/lugforth) project (`examples/music/ym2612/ym2612.fs`, same author): same tables and registers, and on the PC **every sample is identical to the Forth one** (tested on 12 random register scripts, see `tools/ym_host/`). It is close to the chip, not claimed to be bit for bit. The file is under the Apache License 2.0 like the Forth original.
+
+**VGM player** (`ym2612_vgm_player_maker_pi_pico`): put uncompressed `.vgm` files in the root of the SD card (a `.vgz` is a gzip: `gunzip` it first). Plays the YM2612 and its PCM data. The SN76489 PSG part of a Mega Drive tune is skipped (the PSG emulator of the Garvuino exists for the Nano but is not ported), so such a tune sounds without its square wave and noise channels. Files of other chips (no YM2612) are skipped. Same button (next song) and LED as the AY player. `VGM_LOOPS` repeats a song with a loop point.
+
+**MIDI synth** (`ym2612_midi_synth_maker_pi_pico`): USB MIDI like the AY synth (same IDE setup: TinyUSB stack). 5 notes at once on the YM channels 1..5, velocity, pitch bend, CC1 vibrato, CC7 volume; program change 0..4 = e-piano, lead, pad, bass (the bass and bell are the patches of the Lugforth demo), bell. Channel 10: GM drums on YM channel 6 (FM kick, snare, hats). The chip makes its own envelopes; velocity and volume set the total level of the carrier operators. The patches are 48 bytes (`dt mul tl rs ar am d1r d2r sl rr ssg` for each of the four operators, then algorithm, feedback, ams, fms), edit `ys_patches` in `ym_synth.h` to make your own.
+
+**Stereo**: the YM2612 has a pan per channel, so left and right are different: GP18 = left, GP19 = right on the audio jack of the Maker Pi Pico.
+
+### Will the RP2040 keep up?
+
+The sound is made in an interrupt, one YM2612 sample at a time. Counted on a PC under qemu (Thumb-1 code, the instruction set of the Cortex-M0+): **about 2400 instructions per sample with the six channels sounding, 3100 with the LFO on** (silent channels are skipped, so a tune that uses 3 channels costs about half). A Cortex-M0+ needs about 1.3 to 1.4 cycles per instruction on such code, so roughly 3300 to 4200 cycles per sample (an estimate, nothing was measured on a Pico). That gives:
+
+| CPU | rate | share of the CPU, six channels |
+|---|---|---|
+| RP2040 at 125 MHz (default) | 24 kHz (default) | about 65 to 80 % |
+| RP2040 at 125 MHz | 44.1 kHz | over 100 %: it does not fit |
+| RP2040 at 200 to 250 MHz (Tools > CPU Speed, overclock) | 44.1 kHz (default from 200 MHz) | about 55 to 75 % |
+| Pico 2 (RP2350, 150 MHz) | 44.1 kHz (default) | not measured, expected around 65 % |
+
+The rate is set with `#define YM_PICO_RATE` (before including `ym2612_emu.h`); the chip is emulated at its own time scale whatever the rate (pitch and envelope times don't change, only the high frequencies are cut: at 24 kHz nothing above 12 kHz). The sketches print **the real CPU load of the sound interrupt every 5 seconds on the USB serial port** (Serial Monitor): if it is over about 85 %, lower the rate or overclock.
+
+Lugforth itself cannot run this emulator in real time on a Pico: the Forth version needs about 3.4 times real time on a PC for six channels, so a Pico would be 15 to 45 times too slow. The C++ translation is the same program in a form the Pico can run.
 
 ## How it works
 
